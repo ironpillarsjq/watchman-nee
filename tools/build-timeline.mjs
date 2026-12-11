@@ -1,8 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const markdownFile = new URL('../03_研究笔记/生平年表.md', import.meta.url);
-const pageFile = new URL('../04_研究成果/生平时间轴.html', import.meta.url);
-const dataBlock = /(<script id="timeline-data" type="application\/json">)[\s\S]*?(<\/script>)/g;
+const dataFile = new URL('../04_研究成果/timeline/data.js', import.meta.url);
 const evidenceHeading = '**证据来源与核查范围**';
 const inlineSyntax = /\[([^\]\n]+)\]\(([^)\n]+)\)|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|\x60([^\x60\n]+)\x60/g;
 
@@ -150,21 +149,18 @@ function readTimeline(markdown) {
 function synchronize(checkOnly) {
   const markdown = readFileSync(markdownFile, 'utf8').replace(/\r\n/g, '\n');
   const timeline = readTimeline(markdown);
-  const html = readFileSync(pageFile, 'utf8');
-
-  if ([...html.matchAll(dataBlock)].length !== 1) {
-    throw new Error('网页须保留一个 timeline-data 脚本块');
-  }
-
-  const json = JSON.stringify(timeline, null, 2).replace(/</g, '\\u003c');
-  const synced = html.replace(dataBlock, (_, open, close) => open + '\n' + json + '\n' + close);
+  const json = JSON.stringify(timeline, null, 2);
+  const synced = '// 由 tools/build-timeline.mjs 生成，请修改段落式生平年表。\n' +
+    'const timelineData = ' + json + ';\n';
   const count = timeline.periods.reduce((total, period) => total + period.events.length, 0);
 
-  if (checkOnly && synced !== html) {
-    throw new Error('网页内容与段落年表不同步。请运行 node tools/build-timeline.mjs');
+  const current = existsSync(dataFile) ? readFileSync(dataFile, 'utf8').replace(/\r\n/g, '\n') : '';
+  if (synced !== current) {
+    if (checkOnly) {
+      throw new Error('网页内容与段落年表不同步。请运行 node tools/build-timeline.mjs');
+    }
+    writeFileSync(dataFile, synced, 'utf8');
   }
-
-  if (!checkOnly && synced !== html) writeFileSync(pageFile, synced, 'utf8');
   console.log('已核对 ' + timeline.periods.length + ' 个时期和 ' + count + ' 个事件。');
 }
 
